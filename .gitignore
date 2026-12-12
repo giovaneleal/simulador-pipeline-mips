@@ -1,0 +1,5 @@
+build/
+simulador
+simulador.exe
+relatorio_simulacao.txt
+*.o
