@@ -1,5 +1,10 @@
+# executaveis e arquivos objeto
 build/
+*.o
+
 simulador
 simulador.exe
+
+# arquivo final de relatorio gerado nas execuções
 relatorio_simulacao.txt
-*.o
+

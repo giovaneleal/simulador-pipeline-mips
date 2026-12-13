@@ -8,7 +8,7 @@ I4:  ADD $t9, $s4, $s5
 I5:  SUB $t6, $t9, $t7
 I6:  LW  $t5, 4($s0)
 I7:  ADD $t7, $t5, $t8
-I8:  BEQ $zero, $zero, ALVO
+I8:  BEQ $zero, $zero, ALVO # salta p I11 (ind 10) e descarta I9 e I10
 I9:  ADD $s4, $s5, $s6
 I10: SUB $s7, $s4, $s5
 ALVO:
