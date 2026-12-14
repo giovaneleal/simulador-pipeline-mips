@@ -71,13 +71,37 @@ A comunicação entre os módulos é feita pelas structs e constantes combinadas
 
 ## 4. Funcionamento do Analisador (`src/interpretador.c`)
 
-[completar dps]
+A leitura e interpretação do arquivo `.asm` é feita em **duas passagens** dentro de `carregar_programa`, para conseguir resolver desvios que apontam para rótulos declarados mais para frente no arquivo:
+
+- **Limpeza e higienização da linha:** lê o arquivo linha por linha com `fgets`, contando o número real da linha para mensagens de erro. Corta comentários a partir de `#`, tira espaços e quebras de linha das pontas (`limpador_pontas`) e ignora linhas vazias e diretivas que começam com `.` (como `.text` e `.globl`).
+- **Mapeamento de rótulos:** identifica rótulos terminados em `:` no início da linha (tanto isolados como `ALVO:` quanto antes de uma instrução como `I1: SW ...`) e cadastra cada um em `rotulos[]` com `registrar_rotulo`, guardando o índice da próxima instrução válida e recusando rótulos duplicados ou inválidos.
+- **Identificação da instrução e operandos:** separa o mnemônico, converte para maiúsculas e valida com `identificar_opcode` contra o conjunto permitido (`ADD`, `SUB`, `LW`, `SW`, `BEQ`). Se encontrar qualquer instrução fora disso, imprime erro no `stderr` indicando a instrução e a linha e interrompe a execução. Depois usa `dividisor_operandos`, `validar_registrador` (normalizando para minúsculas) e `extrair_base_memoria` (extraindo o registrador-base de `offset($rs)`) para preencher destino, origens e rótulo alvo:
+  - `ADD` e `SUB`: 3 operandos — destino `rd`, origens `rs` e `rt`.
+  - `LW`: 2 operandos — destino `rt`, origem `rs` (base).
+  - `SW`: 2 operandos — sem destino, origens `rt` e `rs` (base).
+  - `BEQ`: 3 operandos — sem destino, origens `rs` e `rt`, e nome do `rotulo_alvo`.
+- **Resolução dos desvios (2ª passagem):** ao terminar a leitura do arquivo, percorre as instruções carregadas e usa `buscar_rotulo` para trocar o `rotulo_alvo` de cada `BEQ` pelo `indice_alvo` correspondente (ou retorna erro caso o rótulo não exista).
 
 ---
 
 ## 5. Simulação do Pipeline e Detecção de Hazards (`src/pipeline.c`)
 
-[completar dps]
+A simulação ciclo a ciclo acontece em `simular_pipeline`, usando um `pc` lógico (índice no vetor `instrucoes[]`) e um vetor `atual[5]` representando os estágios `IF`, `ID`, `EX`, `MEM` e `WB`. O laço roda enquanto ainda houver instruções para buscar ou enquanto `pipeline_vazio` indicar algum estágio ocupado (respeitando o limite `MAX_CICLOS`).
+
+### Regras implementadas
+- **Execução em ordem e sem forwarding:** dependências de dados ficam em espera até o produtor chegar em `WB`.
+- **Leitura em `ID` junto com escrita em `WB`:** quando a produtora alcança `WB` no mesmo ciclo, o registrador já fica liberado para `ID` ler (marcando `"le <reg>"` em `obs`) e avançar sem novo stall.
+- **Registrador zero e contagem de concluídas:** `eh_reg_zero` ignora destino vazio (`SW`/`BEQ`) e `$zero`/`$0` para não gerar falsos stalls. `SW` e `BEQ` contam como concluídas ao passar por `WB`; instruções descartadas não contam.
+
+### Ordem de verificação em cada ciclo
+1. **Busca (`IF`):** se o ciclo anterior não teve stall (!stall_anterior) e ainda há instruções no vetor, carrega instrucoes[pc] em `IF` e incrementa `pc`.
+2. **Conclusão (`WB`):** se há instrução `SLOT_NORMAL` em `WB`, incrementa `inst_concluidas`.
+3. **Desvio em `EX` (Control Hazard):** verificado antes de `ID`, pois um desvio tomado prevalece sobre qualquer stall. Se `EX` tem um `BEQ` com origens iguais (como `BEQ $zero, $zero, ALVO`), marca as instruções válidas em `ID` e `IF` como `SLOT_DESCARTE`, soma em `inst_descartadas`, registra o evento `HAZARD_CONTROL` e altera `pc` para `indice_alvo`.
+4. **Dependências em `ID` (RAW e Load-Use):** se não houve flush, compara os registradores lidos em `ID` (`instrucao_le_reg`) com o destino de `EX` (prioridade por ser mais recente) e depois de `MEM`. Havendo conflito:
+   - Marca `ID` e `IF` como `SLOT_ESPERA`, incrementa `total_stalls` e `total_bolhas_ex` e injeta `SLOT_BOLHA` em `EX` no ciclo seguinte.
+   - Se a produtora for um `LW` em `EX`, classifica como `HAZARD_LOAD_USE`; nos demais casos, como `HAZARD_RAW`.
+   - `registrar_hazard_dados` agrupa ciclos de espera consecutivos do mesmo par `(produtora, dependente, registrador)` em um único `EventoHazard`, evitando duplicar a contagem de `RAW` e `Load-Use`.
+1. **Avanço dos estágios:** salva o estado do ciclo em `res->ciclos[]` e move os estágios de trás para frente (`MEM -> WB`, `EX -> MEM`, descartando bolhas ao sair de `EX` e aplicando flush, stall ou avanço normal em `EX`, `ID` e `IF` com `limpar_slot`). No final, calcula `cpi = total_ciclos / inst_concluidas`.
 
 ---
 
