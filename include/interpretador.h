@@ -10,7 +10,7 @@
 *retorno: 0 em caso de sucesso e -1 em caso de erro
 */
 
-int carregar_programa(const char *caminho_arquivo, Programa *prog);
+int carregar_programa(char *caminho, Programa *prog);
 
 
 #endif
